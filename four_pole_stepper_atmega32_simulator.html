@@ -1,0 +1,690 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0" />
+<title>4-Pole Stepper Motor | ATmega32 Lab</title>
+<style>
+  :root {
+    color-scheme: dark;
+    --bg: #08111f;
+    --panel: #101d30;
+    --panel-2: #14243a;
+    --line: #263b55;
+    --text: #edf4ff;
+    --muted: #a5b6cc;
+    --cyan: #57d5e8;
+    --blue: #65a8ff;
+    --orange: #ffb15e;
+    --green: #62d6a4;
+    --red: #ff7185;
+    --shadow: 0 14px 40px rgba(0,0,0,.25);
+  }
+  * { box-sizing: border-box; }
+  body {
+    margin: 0;
+    min-height: 100vh;
+    color: var(--text);
+    background:
+      radial-gradient(circle at 15% 0%, rgba(46,113,157,.18), transparent 30rem),
+      radial-gradient(circle at 95% 20%, rgba(74,83,161,.14), transparent 28rem),
+      var(--bg);
+    font-family: Inter, ui-sans-serif, system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+  }
+  button, select, input { font: inherit; }
+  button { cursor: pointer; }
+  .app { max-width: 1500px; margin: 0 auto; padding: 25px clamp(14px, 2.5vw, 34px) 40px; }
+  .topbar { display:flex; align-items:flex-start; justify-content:space-between; gap:18px; margin-bottom:20px; }
+  .eyebrow { color:var(--cyan); font-size:.74rem; font-weight:800; letter-spacing:.14em; text-transform:uppercase; }
+  h1 { margin:7px 0 6px; font-size:clamp(1.65rem,3vw,2.55rem); line-height:1.08; letter-spacing:-.04em; }
+  .subtitle { color:var(--muted); max-width:850px; line-height:1.55; font-size:.95rem; }
+  .status-pill { display:inline-flex; align-items:center; gap:8px; border:1px solid rgba(98,214,164,.32); color:#a9f0d0; background:rgba(98,214,164,.09); border-radius:999px; padding:8px 12px; font-size:.78rem; white-space:nowrap; }
+  .status-dot { width:8px; height:8px; border-radius:50%; background:var(--green); box-shadow:0 0 12px var(--green); }
+  .layout { display:grid; grid-template-columns:minmax(0,1.15fr) minmax(360px,.85fr); gap:17px; align-items:start; }
+  .panel { background:linear-gradient(155deg,rgba(20,36,58,.97),rgba(13,26,43,.97)); border:1px solid var(--line); border-radius:18px; box-shadow:var(--shadow); overflow:hidden; }
+  .panel-head { display:flex; justify-content:space-between; align-items:center; gap:12px; padding:16px 18px 12px; border-bottom:1px solid rgba(67,92,122,.35); }
+  .panel-head h2 { margin:0; font-size:1rem; letter-spacing:-.015em; }
+  .panel-head small { color:var(--muted); font-size:.75rem; }
+  .motor-panel { grid-row:span 2; }
+  .motor-stage { position:relative; padding:5px 10px 0; background:radial-gradient(circle at center,rgba(55,101,141,.15),transparent 62%); }
+  #motorSvg { width:100%; max-height:520px; display:block; }
+  .stator-ring { fill:rgba(7,15,27,.72); stroke:#45627f; stroke-width:13; }
+  .ring-inner { fill:none; stroke:#263f5d; stroke-width:2; stroke-dasharray:4 9; }
+  .pole-core { fill:#2a3f58; stroke:#647b96; stroke-width:3; transition:fill .18s,stroke .18s,filter .18s; }
+  .pole-face { fill:#52677f; stroke:#9ab0c8; stroke-width:2; transition:fill .18s,stroke .18s; }
+  .pole-coil { fill:none; stroke:#7288a3; stroke-width:4; opacity:.75; transition:stroke .18s,opacity .18s; }
+  .pole.active .pole-core { fill:#2c7990; stroke:#8beaff; filter:drop-shadow(0 0 10px rgba(87,213,232,.65)); }
+  .pole.active .pole-face { fill:#b9f6ff; stroke:#f0fdff; }
+  .pole.active .pole-coil { stroke:#57d5e8; opacity:1; }
+  .pole-name { fill:#e9f3ff; font-size:17px; font-weight:800; text-anchor:middle; }
+  .pole.pole-active-text .pole-name { fill:#071522; }
+  .pole-state { fill:#a8bacf; font-size:12px; text-anchor:middle; }
+  .rotor-disc { fill:#182b42; stroke:#d3e1f1; stroke-width:4; }
+  .rotor-n { fill:#ff777f; stroke:#ffd1d4; stroke-width:2; }
+  .rotor-s { fill:#4d9cff; stroke:#d1e7ff; stroke-width:2; }
+  .rotor-letter { fill:#071424; font-size:25px; font-weight:900; text-anchor:middle; dominant-baseline:middle; }
+  .rotor-rotating { transform-box:view-box; transform-origin:50% 50%; transition:transform 240ms cubic-bezier(.2,.75,.2,1); }
+  .shaft { fill:#c7d5e6; stroke:#71859e; stroke-width:3; }
+  .center-mark { fill:#334c69; }
+  .angle-guide { fill:none; stroke:#647e9b; stroke-width:1.5; stroke-dasharray:3 7; opacity:.65; }
+  .stage-caption { display:flex; flex-wrap:wrap; gap:10px 18px; justify-content:center; padding:0 12px 15px; color:var(--muted); font-size:.78rem; }
+  .legend { display:inline-flex; align-items:center; gap:7px; }
+  .swatch { width:10px; height:10px; border-radius:3px; display:inline-block; }
+  .readouts { display:grid; grid-template-columns:repeat(4,1fr); gap:8px; padding:0 16px 16px; }
+  .readout { border:1px solid rgba(75,101,132,.4); background:rgba(7,17,30,.42); border-radius:11px; padding:10px 11px; min-width:0; }
+  .readout label { display:block; color:var(--muted); font-size:.69rem; margin-bottom:5px; }
+  .readout strong { font-size:1rem; font-variant-numeric:tabular-nums; overflow-wrap:anywhere; }
+  .control-body { padding:16px 18px 18px; }
+  .field { margin-bottom:16px; }
+  .field-top { display:flex; justify-content:space-between; align-items:center; gap:12px; margin-bottom:8px; }
+  .field label, .field-title { font-size:.83rem; font-weight:700; }
+  .field small { color:var(--muted); font-size:.74rem; }
+  select { color:var(--text); background:#0b1728; border:1px solid #35516f; border-radius:9px; padding:9px 11px; width:100%; outline:none; }
+  input[type="range"] { width:100%; accent-color:var(--cyan); cursor:pointer; }
+  .range-meta { display:flex; justify-content:space-between; color:var(--muted); font-size:.7rem; margin-top:3px; }
+  .button-row { display:flex; flex-wrap:wrap; gap:8px; }
+  .btn { border:1px solid #3b5877; color:var(--text); background:#1a304b; padding:9px 13px; border-radius:10px; font-weight:750; font-size:.81rem; transition:transform .12s,border-color .12s,background .12s; }
+  .btn:hover { border-color:#75a2cd; background:#234263; }
+  .btn:active { transform:translateY(1px); }
+  .btn.primary { color:#04131d; border-color:#69deed; background:linear-gradient(135deg,#73e7f0,#65b7ff); }
+  .btn.primary:hover { background:linear-gradient(135deg,#a0f4f8,#8bc8ff); }
+  .btn.stop { border-color:rgba(255,113,133,.45); color:#ffc1ca; background:rgba(255,113,133,.1); }
+  .btn.active-toggle { border-color:rgba(98,214,164,.55); color:#b5f2d7; background:rgba(98,214,164,.12); }
+  .toggle-line { display:flex; justify-content:space-between; align-items:center; gap:12px; padding:11px 0; border-top:1px solid rgba(75,101,132,.3); }
+  .toggle-copy strong { display:block; font-size:.82rem; }
+  .toggle-copy small { color:var(--muted); font-size:.72rem; }
+  .switch { position:relative; width:44px; height:24px; flex:0 0 auto; }
+  .switch input { opacity:0; width:0; height:0; }
+  .slider-switch { position:absolute; inset:0; border-radius:20px; background:#34485f; border:1px solid #60758d; transition:.2s; cursor:pointer; }
+  .slider-switch:before { content:""; position:absolute; width:16px; height:16px; left:3px; top:3px; background:#eaf2fc; border-radius:50%; transition:.2s; }
+  .switch input:checked + .slider-switch { background:#167d78; border-color:#58d5c7; }
+  .switch input:checked + .slider-switch:before { transform:translateX(20px); }
+  .sequence-panel { margin-top:17px; }
+  .sequence-wrap { padding:13px 16px 17px; overflow-x:auto; }
+  table { width:100%; border-collapse:collapse; font-size:.78rem; min-width:340px; }
+  th { color:#a9bdd4; text-align:left; font-weight:750; padding:9px 8px; border-bottom:1px solid #36516f; }
+  td { padding:9px 8px; border-bottom:1px solid rgba(66,91,119,.3); color:#d9e6f5; font-variant-numeric:tabular-nums; }
+  tr.current { background:rgba(87,213,232,.12); outline:1px solid rgba(87,213,232,.38); }
+  tr.current td:first-child { color:#8cecf5; font-weight:900; }
+  .phase-chip { display:inline-block; border:1px solid rgba(87,213,232,.35); color:#9cecf3; background:rgba(87,213,232,.09); padding:3px 7px; border-radius:6px; margin-right:3px; font-size:.69rem; }
+  .right-stack { display:grid; gap:17px; }
+  .mcu-body { padding:15px 17px 17px; }
+  .mcu-summary { display:grid; grid-template-columns:1fr 1fr; gap:9px; margin-bottom:13px; }
+  .register { background:rgba(4,13,24,.58); border:1px solid #304a67; border-radius:10px; padding:10px; }
+  .register span { display:block; color:var(--muted); font-size:.7rem; margin-bottom:5px; }
+  .register strong { display:block; color:#9deaf0; font-family:ui-monospace,SFMono-Regular,Menlo,monospace; font-size:.91rem; letter-spacing:.06em; }
+  .pin-grid { display:grid; grid-template-columns:repeat(4,1fr); gap:7px; }
+  .pin { border:1px solid #35516f; border-radius:9px; padding:9px 7px; background:#0c1b2d; text-align:center; }
+  .pin.on { border-color:#55d5e7; background:rgba(49,154,176,.2); box-shadow:inset 0 0 0 1px rgba(87,213,232,.15); }
+  .pin b { display:block; font-size:.78rem; }
+  .pin small { color:var(--muted); display:block; font-size:.68rem; margin-top:3px; }
+  .pin .led { display:inline-block; width:7px; height:7px; border-radius:50%; background:#40546a; margin-right:4px; }
+  .pin.on .led { background:var(--cyan); box-shadow:0 0 8px var(--cyan); }
+  .manual-row { margin-top:12px; display:flex; justify-content:space-between; align-items:center; gap:8px; }
+  .manual-row span { color:var(--muted); font-size:.72rem; }
+  .code-panel .panel-head { align-items:flex-start; }
+  .code-meta { color:var(--muted); font-size:.7rem; margin-top:4px; }
+  .code-toolbar { display:flex; gap:6px; }
+  .mini-btn { border:1px solid #3b5877; border-radius:8px; padding:6px 9px; color:#c7d8eb; background:#162a42; font-size:.7rem; font-weight:700; }
+  pre { margin:0; padding:15px 0 17px; overflow:auto; background:#071321; color:#dbe8f7; font: .73rem/1.65 ui-monospace,SFMono-Regular,Menlo,Consolas,monospace; tab-size:4; }
+  .code-line { display:block; padding:0 14px; white-space:pre; }
+  .code-line.hot { background:rgba(87,213,232,.14); border-left:3px solid var(--cyan); padding-left:11px; color:#aef5f6; }
+  .code-line .comment { color:#7f9aaf; }
+  .code-line .keyword { color:#d8a7ff; }
+  .code-note { padding:0 16px 15px; color:var(--muted); font-size:.73rem; line-height:1.5; }
+  .wiring-panel { margin-top:17px; }
+  .wiring-body { padding:15px 18px 18px; }
+  .wiring-flow { display:grid; grid-template-columns:1fr 32px 1fr 32px 1fr; align-items:center; gap:8px; }
+  .wiring-box { min-height:91px; border:1px solid #35516f; border-radius:12px; padding:11px; background:rgba(7,17,30,.5); }
+  .wiring-box strong { display:block; font-size:.81rem; margin-bottom:6px; }
+  .wiring-box small { display:block; color:var(--muted); font-size:.7rem; line-height:1.45; }
+  .arrow { text-align:center; font-size:1.4rem; color:var(--cyan); }
+  .warning { margin-top:13px; border:1px solid rgba(255,177,94,.35); background:rgba(255,177,94,.08); color:#ffdbb1; border-radius:10px; padding:11px 12px; font-size:.77rem; line-height:1.5; }
+  .theory { margin-top:17px; display:grid; grid-template-columns:repeat(3,1fr); gap:12px; }
+  .theory-card { border:1px solid var(--line); border-radius:14px; padding:14px; background:rgba(16,29,48,.78); }
+  .theory-card h3 { margin:0 0 6px; font-size:.85rem; }
+  .theory-card p { margin:0; color:var(--muted); font-size:.75rem; line-height:1.5; }
+  .note { color:var(--muted); font-size:.75rem; line-height:1.55; margin:14px 2px 0; }
+  .toast { position:fixed; bottom:18px; left:50%; transform:translate(-50%,20px); opacity:0; pointer-events:none; z-index:10; background:#e2f9ff; color:#08202b; padding:10px 14px; border-radius:9px; font-weight:800; font-size:.8rem; transition:.2s; box-shadow:var(--shadow); }
+  .toast.show { opacity:1; transform:translate(-50%,0); }
+  @media (max-width:1050px) { .layout { grid-template-columns:1fr; } .motor-panel { grid-row:auto; } .right-stack { grid-template-columns:1fr 1fr; align-items:start; } .code-panel { grid-column:span 2; } }
+  @media (max-width:650px) { .topbar { flex-direction:column; } .right-stack { grid-template-columns:1fr; } .code-panel { grid-column:auto; } .readouts { grid-template-columns:repeat(2,1fr); } .theory { grid-template-columns:1fr; } .wiring-flow { grid-template-columns:1fr; } .arrow { transform:rotate(90deg); } .panel-head { padding:14px; } .control-body,.mcu-body,.wiring-body { padding:14px; } }
+</style>
+</head>
+<body>
+<div class="app">
+  <header class="topbar">
+    <div>
+      <div class="eyebrow">Interactive embedded systems lab</div>
+      <h1>4-Pole Stepper Motor Simulator</h1>
+      <div class="subtitle">Explore how four stator phases create a rotating magnetic field, then follow the same sequence through a virtual ATmega32 PORTB and CodeVisionAVR-style C program.</div>
+    </div>
+    <div class="status-pill"><span class="status-dot"></span> Offline · Single HTML file</div>
+  </header>
+
+  <main class="layout">
+    <section class="panel motor-panel">
+      <div class="panel-head">
+        <h2>Motor animation</h2>
+        <small>Conceptual 4-phase permanent-magnet motor</small>
+      </div>
+      <div class="motor-stage">
+        <svg id="motorSvg" viewBox="0 0 620 520" role="img" aria-label="Animated four-pole stepper motor with four stator coils and a rotating permanent-magnet rotor">
+          <defs>
+            <radialGradient id="statorGrad" cx="50%" cy="40%" r="65%"><stop offset="0%" stop-color="#203b59"/><stop offset="100%" stop-color="#0b1728"/></radialGradient>
+            <filter id="softGlow" x="-80%" y="-80%" width="260%" height="260%"><feGaussianBlur stdDeviation="5" result="blur"/><feMerge><feMergeNode in="blur"/><feMergeNode in="SourceGraphic"/></feMerge></filter>
+          </defs>
+          <circle class="stator-ring" cx="310" cy="260" r="205" fill="url(#statorGrad)" />
+          <circle class="ring-inner" cx="310" cy="260" r="184" />
+          <circle class="angle-guide" cx="310" cy="260" r="112" />
+          <g id="poleA" class="pole" transform="translate(310 260)">
+            <rect class="pole-core" x="-36" y="-198" width="72" height="88" rx="12" />
+            <rect class="pole-face" x="-49" y="-117" width="98" height="20" rx="7" />
+            <path class="pole-coil" d="M-31 -185 h62 M-31 -173 h62 M-31 -161 h62 M-31 -149 h62 M-31 -137 h62" />
+            <text class="pole-name" x="0" y="-153">A</text>
+            <text class="pole-state" x="0" y="-123">OFF</text>
+          </g>
+          <g id="poleB" class="pole" transform="translate(310 260) rotate(90)">
+            <rect class="pole-core" x="-36" y="-198" width="72" height="88" rx="12" />
+            <rect class="pole-face" x="-49" y="-117" width="98" height="20" rx="7" />
+            <path class="pole-coil" d="M-31 -185 h62 M-31 -173 h62 M-31 -161 h62 M-31 -149 h62 M-31 -137 h62" />
+            <text class="pole-name" x="0" y="-153">B</text>
+            <text class="pole-state" x="0" y="-123">OFF</text>
+          </g>
+          <g id="poleC" class="pole" transform="translate(310 260) rotate(180)">
+            <rect class="pole-core" x="-36" y="-198" width="72" height="88" rx="12" />
+            <rect class="pole-face" x="-49" y="-117" width="98" height="20" rx="7" />
+            <path class="pole-coil" d="M-31 -185 h62 M-31 -173 h62 M-31 -161 h62 M-31 -149 h62 M-31 -137 h62" />
+            <text class="pole-name" x="0" y="-153">C</text>
+            <text class="pole-state" x="0" y="-123">OFF</text>
+          </g>
+          <g id="poleD" class="pole" transform="translate(310 260) rotate(270)">
+            <rect class="pole-core" x="-36" y="-198" width="72" height="88" rx="12" />
+            <rect class="pole-face" x="-49" y="-117" width="98" height="20" rx="7" />
+            <path class="pole-coil" d="M-31 -185 h62 M-31 -173 h62 M-31 -161 h62 M-31 -149 h62 M-31 -137 h62" />
+            <text class="pole-name" x="0" y="-153">D</text>
+            <text class="pole-state" x="0" y="-123">OFF</text>
+          </g>
+          <g id="rotor" class="rotor-rotating">
+            <circle class="rotor-disc" cx="310" cy="260" r="77" />
+            <path class="rotor-n" d="M238 260 A72 72 0 0 1 382 260 L238 260 Z" />
+            <path class="rotor-s" d="M382 260 A72 72 0 0 1 238 260 L382 260 Z" />
+            <text class="rotor-letter" x="310" y="225">N</text>
+            <text class="rotor-letter" x="310" y="294">S</text>
+            <circle class="shaft" cx="310" cy="260" r="17" />
+            <circle class="center-mark" cx="310" cy="260" r="5" />
+          </g>
+          <text x="310" y="28" fill="#9cb1c8" font-size="12" text-anchor="middle" letter-spacing="2">STATOR · FOUR PHASE POLES</text>
+          <text x="310" y="500" fill="#9cb1c8" font-size="12" text-anchor="middle" letter-spacing="2">ROTOR · PERMANENT MAGNET</text>
+        </svg>
+      </div>
+      <div class="stage-caption">
+        <span class="legend"><i class="swatch" style="background:#57d5e8"></i> Energized stator phase</span>
+        <span class="legend"><i class="swatch" style="background:#ff777f"></i> Rotor North</span>
+        <span class="legend"><i class="swatch" style="background:#4d9cff"></i> Rotor South</span>
+      </div>
+      <div class="readouts">
+        <div class="readout"><label>ACTIVE PHASES</label><strong id="activePhases">A</strong></div>
+        <div class="readout"><label>PORTB LOWER NIBBLE</label><strong id="portReadout">0001</strong></div>
+        <div class="readout"><label>ROTOR ANGLE</label><strong id="angleReadout">90°</strong></div>
+        <div class="readout"><label>STEP POSITION</label><strong id="positionReadout">1 / 8</strong></div>
+      </div>
+    </section>
+
+    <section class="panel">
+      <div class="panel-head"><h2>Motor controls</h2><small id="runStatus">Paused</small></div>
+      <div class="control-body">
+        <div class="field">
+          <div class="field-top"><label for="modeSelect">Stepping method</label><small>Changes the excitation sequence</small></div>
+          <select id="modeSelect">
+            <option value="half">Half-step · 8 states</option>
+            <option value="wave">Wave drive · 4 states</option>
+            <option value="full">Full-step · 2 phases ON</option>
+          </select>
+        </div>
+        <div class="field">
+          <div class="field-top"><label for="speedRange">Step interval</label><strong id="speedLabel">250 ms</strong></div>
+          <input id="speedRange" type="range" min="60" max="1000" step="10" value="250" />
+          <div class="range-meta"><span>Fast · 60 ms</span><span>Slow · 1000 ms</span></div>
+          <small id="rateLabel">4.0 steps per second</small>
+        </div>
+        <div class="field">
+          <div class="field-top"><span class="field-title">Rotation direction</span><small>Direction is a wiring convention</small></div>
+          <div class="button-row">
+            <button class="btn active-toggle" id="directionBtn" type="button">↻ Clockwise · click to reverse</button>
+          </div>
+        </div>
+        <div class="field">
+          <div class="button-row">
+            <button class="btn primary" id="runBtn" type="button">▶ Start</button>
+            <button class="btn" id="stepBtn" type="button">Step once</button>
+            <button class="btn" id="resetBtn" type="button">↺ Reset</button>
+          </div>
+        </div>
+        <div class="toggle-line">
+          <div class="toggle-copy"><strong>Motor driver enabled</strong><small>Disable to remove coil excitation and holding torque</small></div>
+          <label class="switch"><input id="enableToggle" type="checkbox" checked /><span class="slider-switch"></span></label>
+        </div>
+        <div class="toggle-line">
+          <div class="toggle-copy"><strong>Manual PORTB mode</strong><small>Switch PB0–PB3 directly instead of running the sequence</small></div>
+          <label class="switch"><input id="manualToggle" type="checkbox" /><span class="slider-switch"></span></label>
+        </div>
+      </div>
+    </section>
+
+    <section class="panel sequence-panel">
+      <div class="panel-head"><h2>Excitation sequence / truth table</h2><small id="sequenceCaption">Half-step: 8 states</small></div>
+      <div class="sequence-wrap">
+        <table>
+          <thead><tr><th>Step</th><th>Phases ON</th><th>PB3 PB2 PB1 PB0</th><th>Hex</th></tr></thead>
+          <tbody id="sequenceTable"></tbody>
+        </table>
+      </div>
+    </section>
+
+    <div class="right-stack">
+      <section class="panel">
+        <div class="panel-head"><h2>Virtual ATmega32</h2><small>PORTB register monitor</small></div>
+        <div class="mcu-body">
+          <div class="mcu-summary">
+            <div class="register"><span>DDRB · Data direction</span><strong id="ddrbReadout">0000 1111</strong></div>
+            <div class="register"><span>PORTB · Output latch</span><strong id="portRegister">0000 0001</strong></div>
+          </div>
+          <div class="pin-grid" id="pinGrid">
+            <div class="pin on" data-pin="0"><b><i class="led"></i>PB0 · A</b><small>Driver IN1</small></div>
+            <div class="pin" data-pin="1"><b><i class="led"></i>PB1 · B</b><small>Driver IN2</small></div>
+            <div class="pin" data-pin="2"><b><i class="led"></i>PB2 · C</b><small>Driver IN3</small></div>
+            <div class="pin" data-pin="3"><b><i class="led"></i>PB3 · D</b><small>Driver IN4</small></div>
+          </div>
+          <div class="manual-row"><span>Manual output bits (available in Manual PORTB mode)</span><button class="mini-btn" id="allOffBtn" type="button">All OFF</button></div>
+          <div class="note" style="margin-top:8px">PB4–PB7 are preserved as they were: this example uses only the lower four bits.</div>
+        </div>
+      </section>
+
+      <section class="panel code-panel">
+        <div class="panel-head">
+          <div><h2>CodeVisionAVR · C firmware</h2><div class="code-meta" id="codeMeta">Half-step sequence · PORTB output</div></div>
+          <div class="code-toolbar"><button class="mini-btn" id="copyCodeBtn" type="button">Copy code</button></div>
+        </div>
+        <pre id="codeBlock" aria-label="CodeVision AVR C code"></pre>
+        <div class="code-note">The browser animates the same state table shown in the firmware. The highlighted line marks the current operation; the HTML does not execute AVR C code or emulate ATmega32 machine instructions. Set the CodeVisionAVR project clock to match the real ATmega32 clock, because delay timing depends on that setting.</div>
+      </section>
+    </div>
+  </main>
+
+  <section class="panel wiring-panel">
+    <div class="panel-head"><h2>Hardware connection concept</h2><small>ATmega32 → driver → motor</small></div>
+    <div class="wiring-body">
+      <div class="wiring-flow">
+        <div class="wiring-box"><strong>ATmega32 · PORTB</strong><small>PB0 → phase A command<br>PB1 → phase B command<br>PB2 → phase C command<br>PB3 → phase D command</small></div>
+        <div class="arrow">→</div>
+        <div class="wiring-box"><strong>Driver stage</strong><small>Four logic inputs receive the sequence. A suitable transistor array or H-bridge supplies coil current.</small></div>
+        <div class="arrow">→</div>
+        <div class="wiring-box"><strong>4-phase stepper motor</strong><small>Four stator phases create a moving magnetic field. The permanent-magnet rotor follows it.</small></div>
+      </div>
+      <div class="warning"><strong>Electrical safety:</strong> Do not connect motor windings directly to ATmega32 pins. MCU pins provide logic signals only. Use a driver matched to the motor winding topology and current rating, a suitable motor supply, and a common logic/driver ground. A ULN2003 is suitable for many unipolar stepper arrangements; a bipolar stepper requires an appropriate dual H-bridge driver. Add the required flyback protection for inductive loads.</div>
+    </div>
+  </section>
+
+  <section class="theory">
+    <article class="theory-card"><h3>1 · Wave drive</h3><p>Only one phase is energized at a time: A → B → C → D. It is easy to understand and uses less winding current, but generally produces lower torque than two-phase-on full-step operation.</p></article>
+    <article class="theory-card"><h3>2 · Two-phase full-step</h3><p>Two adjacent phases are energized: AB → BC → CD → DA. The magnetic field points between adjacent poles. This usually provides more torque, with higher current consumption.</p></article>
+    <article class="theory-card"><h3>3 · Half-step</h3><p>The sequence alternates one-phase and two-phase states: A → AB → B → BC → C → CD → D → DA. It doubles the number of commanded positions per electrical cycle in this simplified four-pole model.</p></article>
+  </section>
+  <p class="note">Model assumptions: four independently selectable stator phases (A–D), a two-pole permanent-magnet rotor, and an idealized magnetic field. The animation illustrates field alignment and phase sequencing, not the exact internal construction of a particular commercial motor. Real step angle depends on rotor teeth, winding arrangement, motor construction, and any gearbox. In this simplified geometry, the nominal full-step field advances by 90° and half-step by 45°.</p>
+</div>
+<div class="toast" id="toast">Code copied</div>
+
+<script>
+(() => {
+  'use strict';
+
+  const phaseNames = ['A', 'B', 'C', 'D'];
+  const modes = {
+    half: {
+      label: 'Half-step',
+      states: [0x1, 0x3, 0x2, 0x6, 0x4, 0xC, 0x8, 0x9],
+      note: '8 states · alternates one and two phases ON'
+    },
+    wave: {
+      label: 'Wave drive',
+      states: [0x1, 0x2, 0x4, 0x8],
+      note: '4 states · one phase ON'
+    },
+    full: {
+      label: 'Full-step (two-phase ON)',
+      states: [0x3, 0x6, 0xC, 0x9],
+      note: '4 states · two adjacent phases ON'
+    }
+  };
+
+  const $ = (id) => document.getElementById(id);
+  const state = {
+    mode: 'half',
+    index: 0,
+    direction: 1,
+    interval: 250,
+    running: false,
+    enabled: true,
+    manual: false,
+    manualBits: 1,
+    portUpper: 0,
+    rotorAngle: 90,
+    timer: null,
+    lastOperation: 'setup'
+  };
+
+  const modeSelect = $('modeSelect');
+  const speedRange = $('speedRange');
+  const runBtn = $('runBtn');
+  const rotor = $('rotor');
+  const sequenceTable = $('sequenceTable');
+  const codeBlock = $('codeBlock');
+
+  function currentPattern() {
+    return state.manual ? state.manualBits & 0x0F : modes[state.mode].states[state.index];
+  }
+
+  function binaryNibble(value) {
+    return (value & 0x0F).toString(2).padStart(4, '0');
+  }
+
+  function phaseList(pattern) {
+    return phaseNames.filter((_, bit) => (pattern & (1 << bit)) !== 0);
+  }
+
+  function canonicalRotorAngle(pattern) {
+    // Stator directions in the SVG coordinate system: A=top, B=right, C=bottom, D=left.
+    const poleAngles = [-90, 0, 90, 180];
+    let x = 0, y = 0;
+    for (let i = 0; i < 4; i++) {
+      if (pattern & (1 << i)) {
+        const radians = poleAngles[i] * Math.PI / 180;
+        x += Math.cos(radians);
+        y += Math.sin(radians);
+      }
+    }
+    if (Math.hypot(x, y) < 0.0001) return state.rotorAngle;
+    // Rotor N points opposite the active stator field; its S pole faces the energized pole(s).
+    return Math.atan2(y, x) * 180 / Math.PI + 180;
+  }
+
+  function setRotorForPattern(pattern, direction = 0, animate = true) {
+    if (!pattern) return;
+    const target = canonicalRotorAngle(pattern);
+    const currentCanonical = ((state.rotorAngle % 360) + 360) % 360;
+    let delta;
+    if (direction > 0) {
+      delta = (target - currentCanonical + 360) % 360;
+    } else if (direction < 0) {
+      delta = -((currentCanonical - target + 360) % 360);
+    } else {
+      delta = ((target - currentCanonical + 540) % 360) - 180;
+    }
+    if (Math.abs(delta) < 0.001 && direction !== 0) {
+      // The first and last entries can be magnetically equivalent after a full revolution.
+      delta = direction * (state.mode === 'half' ? 45 : 90);
+    }
+    state.rotorAngle += delta;
+    rotor.style.transitionDuration = animate ? Math.min(Math.max(state.interval * 0.78, 100), 420) + 'ms' : '0ms';
+    // Rotate the rotor using the SVG viewport center (310, 260), not a CSS-pixel offset.
+    // transform-box:view-box + transform-origin:50% 50% keeps the shaft fixed at the motor center.
+    rotor.style.transform = `rotate(${state.rotorAngle + 90}deg)`;
+    $('angleReadout').textContent = `${Math.round((((state.rotorAngle % 360) + 360) % 360))}°`;
+  }
+
+  function updateMotor(pattern, direction = 0) {
+    const portValue = pattern & 0x0F;
+    const actual = state.enabled ? portValue : 0;
+    for (let i = 0; i < 4; i++) {
+      const pole = $('pole' + phaseNames[i]);
+      const active = (actual & (1 << i)) !== 0;
+      pole.classList.toggle('active', active);
+      pole.classList.toggle('pole-active-text', active);
+      pole.querySelector('.pole-state').textContent = active ? 'ON' : 'OFF';
+    }
+    if (actual) setRotorForPattern(actual, direction, true);
+    $('activePhases').textContent = actual ? phaseList(actual).join(' + ') : 'None';
+    $('portReadout').textContent = binaryNibble(portValue);
+    $('portRegister').textContent = `${(state.portUpper & 0xF0).toString(2).padStart(8, '0').slice(0,4)} ${binaryNibble(portValue)}`;
+    updatePins(portValue);
+    $('positionReadout').textContent = state.manual ? 'MANUAL' : `${state.index + 1} / ${modes[state.mode].states.length}`;
+  }
+
+  function updatePins(pattern) {
+    document.querySelectorAll('.pin').forEach(pin => {
+      const bit = Number(pin.dataset.pin);
+      pin.classList.toggle('on', Boolean(pattern & (1 << bit)));
+    });
+    $('ddrbReadout').textContent = '0000 1111';
+  }
+
+  function renderSequence() {
+    const states = modes[state.mode].states;
+    sequenceTable.innerHTML = states.map((value, i) => {
+      const names = phaseList(value).map(n => `<span class="phase-chip">${n}</span>`).join('');
+      const active = !state.manual && i === state.index;
+      return `<tr class="${active ? 'current' : ''}"><td>${String(i + 1).padStart(2,'0')}</td><td>${names}</td><td>${binaryNibble(value)}</td><td>0x${value.toString(16).toUpperCase()}</td></tr>`;
+    }).join('');
+    $('sequenceCaption').textContent = `${modes[state.mode].label}: ${states.length} states`;
+  }
+
+  function buildCode() {
+    const states = modes[state.mode].states;
+    const vals = states.map(v => '0x' + v.toString(16).toUpperCase()).join(', ');
+    const count = states.length;
+    const delay = Math.max(1, Math.round(state.interval));
+    const direction = state.direction > 0 ? 1 : -1;
+    const lines = [
+      '#include <mega32.h>',
+      '#include <delay.h>',
+      '',
+      `#define STEP_COUNT ${count}`,
+      `#define STEP_DELAY_MS ${delay}`,
+      '',
+      '// PB0=A, PB1=B, PB2=C, PB3=D (connect to a motor driver)',
+      `unsigned char step_seq[STEP_COUNT] = { ${vals} };`,
+      '',
+      'void main(void)',
+      '{',
+      '    unsigned char i = 0;',
+      `    signed char direction = ${direction};  // +1 = forward, -1 = reverse`,
+      '',
+      '    DDRB = (DDRB & 0xF0) | 0x0F;  // PB0-PB3 are outputs',
+      '',
+      '    while (1)',
+      '    {',
+      '        PORTB = (PORTB & 0xF0) | (step_seq[i] & 0x0F);',
+      '        delay_ms(STEP_DELAY_MS);',
+      '',
+      '        if (direction > 0)',
+      '        {',
+      '            i++;',
+      '            if (i >= STEP_COUNT) i = 0;',
+      '        }',
+      '        else',
+      '        {',
+      '            if (i == 0) i = STEP_COUNT - 1;',
+      '            else i--;',
+      '        }',
+      '    }',
+      '}'
+    ];
+    const hotLine = state.lastOperation === 'setup' ? 15 : (state.lastOperation === 'wait' ? 20 : (state.lastOperation === 'advance' ? 22 : 19));
+    codeBlock.innerHTML = lines.map((line, index) => {
+      let escaped = line.replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;');
+      escaped = escaped.replace(/(\/\/.*)$/,'<span class="comment">$1</span>');
+      escaped = escaped.replace(/\b(void|unsigned|signed|char|if|else|while)\b/g,'<span class="keyword">$1</span>');
+      return `<span class="code-line ${index + 1 === hotLine ? 'hot' : ''}">${escaped || ' '}</span>`;
+    }).join('');
+    $('codeMeta').textContent = `${modes[state.mode].label} · ${count} patterns · ${delay} ms delay · direction ${direction > 0 ? 'forward' : 'reverse'}`;
+  }
+
+  function renderAll() {
+    const pattern = currentPattern();
+    updateMotor(pattern, 0);
+    renderSequence();
+    buildCode();
+    $('speedLabel').textContent = `${state.interval} ms`;
+    $('rateLabel').textContent = `${(1000 / state.interval).toFixed(1)} steps per second · commanded step rate`;
+    $('directionBtn').textContent = state.direction > 0 ? '↻ Clockwise' : '↺ Counter-clockwise';
+    $('directionBtn').classList.toggle('active-toggle', true);
+    $('runStatus').textContent = state.running ? 'Running' : (state.enabled ? 'Paused · holding pattern' : 'Coils disabled');
+    runBtn.textContent = state.running ? 'Ⅱ Pause' : '▶ Start';
+    runBtn.classList.toggle('stop', state.running);
+  }
+
+  function stopTimer() {
+    if (state.timer !== null) {
+      clearInterval(state.timer);
+      state.timer = null;
+    }
+    state.running = false;
+  }
+
+  function advance(direction = state.direction) {
+    if (!state.enabled || state.manual) return;
+    const len = modes[state.mode].states.length;
+    const previous = state.index;
+    state.index = (state.index + direction + len) % len;
+    const pattern = currentPattern();
+    state.lastOperation = 'advance';
+    updateMotor(pattern, direction);
+    renderSequence();
+    buildCode();
+    $('positionReadout').textContent = `${state.index + 1} / ${len}`;
+  }
+
+  function start() {
+    if (!state.enabled || state.manual) {
+      showToast(state.manual ? 'Turn off Manual PORTB mode to run the sequence.' : 'Enable the motor driver first.');
+      return;
+    }
+    if (state.running) return;
+    state.running = true;
+    state.lastOperation = 'output';
+    renderAll();
+    state.timer = setInterval(() => {
+      state.lastOperation = 'wait';
+      advance(state.direction);
+    }, state.interval);
+  }
+
+  function reset() {
+    stopTimer();
+    state.index = 0;
+    state.lastOperation = 'setup';
+    if (!state.manual) {
+      const pattern = currentPattern();
+      updateMotor(pattern, 0);
+    }
+    renderAll();
+  }
+
+  function changeMode() {
+    stopTimer();
+    state.mode = modeSelect.value;
+    state.index = 0;
+    state.manual = false;
+    $('manualToggle').checked = false;
+    state.lastOperation = 'setup';
+    renderAll();
+  }
+
+  function setManualBits(bits) {
+    state.manualBits = bits & 0x0F;
+    state.lastOperation = 'output';
+    updateMotor(state.manualBits, 0);
+    renderSequence();
+    buildCode();
+  }
+
+  function showToast(message) {
+    const toast = $('toast');
+    toast.textContent = message;
+    toast.classList.add('show');
+    window.clearTimeout(showToast.timer);
+    showToast.timer = window.setTimeout(() => toast.classList.remove('show'), 1700);
+  }
+
+  modeSelect.addEventListener('change', changeMode);
+  speedRange.addEventListener('input', () => {
+    state.interval = Number(speedRange.value);
+    $('speedLabel').textContent = `${state.interval} ms`;
+    $('rateLabel').textContent = `${(1000 / state.interval).toFixed(1)} steps per second · commanded step rate`;
+    if (state.running) {
+      stopTimer();
+      start();
+    } else buildCode();
+  });
+
+  runBtn.addEventListener('click', () => {
+    if (state.running) { stopTimer(); renderAll(); }
+    else start();
+  });
+  $('stepBtn').addEventListener('click', () => {
+    if (state.manual) { showToast('Use the PB0–PB3 switches in Manual PORTB mode.'); return; }
+    if (!state.enabled) { showToast('Enable the motor driver first.'); return; }
+    stopTimer();
+    advance(state.direction);
+    renderAll();
+  });
+  $('resetBtn').addEventListener('click', reset);
+  $('directionBtn').addEventListener('click', () => {
+    state.direction *= -1;
+    if (state.running) { stopTimer(); start(); }
+    else renderAll();
+  });
+  $('enableToggle').addEventListener('change', (event) => {
+    state.enabled = event.target.checked;
+    if (!state.enabled) {
+      stopTimer();
+      state.lastOperation = 'output';
+    } else {
+      state.lastOperation = 'setup';
+    }
+    renderAll();
+  });
+  $('manualToggle').addEventListener('change', (event) => {
+    stopTimer();
+    const previousPattern = currentPattern();
+    state.manual = event.target.checked;
+    if (state.manual) {
+      state.manualBits = previousPattern || 0;
+      showToast('Manual mode: toggle PB0–PB3 to energize phases.');
+    }
+    renderAll();
+  });
+  document.querySelectorAll('.pin').forEach(pin => {
+    pin.addEventListener('click', () => {
+      if (!state.manual) { showToast('Enable Manual PORTB mode to toggle MCU pins.'); return; }
+      const bit = Number(pin.dataset.pin);
+      setManualBits(state.manualBits ^ (1 << bit));
+    });
+  });
+  $('allOffBtn').addEventListener('click', () => {
+    if (!state.manual) { showToast('Enable Manual PORTB mode first.'); return; }
+    setManualBits(0);
+  });
+  $('copyCodeBtn').addEventListener('click', async () => {
+    const code = Array.from(codeBlock.querySelectorAll('.code-line')).map(el => el.textContent.replace(/\s+$/,'')).join('\n');
+    try {
+      await navigator.clipboard.writeText(code);
+      showToast('Code copied to clipboard.');
+    } catch (error) {
+      const temp = document.createElement('textarea');
+      temp.value = code;
+      document.body.appendChild(temp);
+      temp.select();
+      const ok = document.execCommand('copy');
+      temp.remove();
+      showToast(ok ? 'Code copied to clipboard.' : 'Clipboard unavailable in this browser.');
+    }
+  });
+
+  // Initial state: phase A energized, rotor's south pole faces the top stator pole.
+  renderAll();
+})();
+</script>
+</body>
+</html>
